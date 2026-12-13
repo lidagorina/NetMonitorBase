@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql)
 
 add_executable(DesktopSqliteApp
     main.cpp
@@ -17,6 +17,7 @@ add_executable(DesktopSqliteApp
     mainwindow.h
     mainwindow.cpp
     FileException.h
+    DbException.h
     Auth.h
     Auth.cpp
     LoginDialog.h
@@ -31,4 +32,5 @@ target_link_libraries(DesktopSqliteApp PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::Sql
 )

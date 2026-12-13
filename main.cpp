@@ -117,14 +117,14 @@ int main(int argc, char *argv[])
     app.setStyleSheet(QString::fromUtf8(STYLE));
 
 
-    // 1. Готовим файлы данных (при первом запуске knowledge.dat создаётся из CSV)
+    // 1. Подключаемся к PostgreSQL (при первом запуске база знаний заполняется из CSV)
     try {
         DataBaseWork::instance().init();
     } catch (const FileException &e) {
         // нет CSV — база знаний будет пустой, но программа работает
         QMessageBox::warning(nullptr, "Внимание", QString::fromStdString(e.what()));
     } catch (const std::exception &e) {
-        // другая ошибка — дальше работать нельзя
+        // нет подключения к базе — дальше работать нельзя
         QMessageBox::critical(nullptr, "Ошибка", QString::fromStdString(e.what()));
         return 1;
     }

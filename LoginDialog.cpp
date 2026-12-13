@@ -1,6 +1,5 @@
 #include "LoginDialog.h"
 #include "Auth.h"
-#include "FileException.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -15,7 +14,11 @@ LoginDialog::LoginDialog(QWidget *parent)
     : QDialog(parent)
 {
     // Есть ли уже пользователь — от этого зависит режим окна
-    m_firstRun = !Auth::hasAnyUser();
+    try {
+        m_firstRun = !Auth::hasAnyUser();
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
+    }
 
     setWindowTitle(m_firstRun ? "NetMonitor — первый запуск" : "NetMonitor — вход");
     setMinimumWidth(320);
@@ -82,8 +85,8 @@ void LoginDialog::onLogin()
             QMessageBox::warning(this, "Ошибка", "Неверный логин или пароль.");
             m_passwordEdit->clear();
         }
-    } catch (const FileException &e) {
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
     }
 }
 
@@ -105,8 +108,8 @@ void LoginDialog::onCreateUser()
     } catch (const std::invalid_argument &e) {
         // ошибка во введённых данных (пустой логин, короткий пароль...)
         QMessageBox::warning(this, "Ошибка ввода", QString::fromStdString(e.what()));
-    } catch (const FileException &e) {
-        // ошибка при работе с файлом users.dat
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        // ошибка при работе с базой данных
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
     }
 }

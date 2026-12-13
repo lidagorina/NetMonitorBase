@@ -1,23 +1,18 @@
 #include "DataBase.h"
+#include "DbException.h"
 #include "FileException.h"
 
 #include <QCoreApplication>
 #include <QFile>
-#include <QFileInfo>
-#include <QRegularExpression>
+#include <QSettings>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QStringConverter>
 #include <QStringList>
 #include <QTextStream>
+#include <QVariant>
 
-#include <cstring>
-#include <fstream>
 #include <stdexcept>
-
-// Имена файлов данных
-static const char *SERVERS_FILE   = "servers.dat";
-static const char *SERVERS_TEMP   = "servers.tmp";     // вспомогательный файл при удалении
-static const char *KNOWLEDGE_FILE = "knowledge.dat";
-static const char *KNOWLEDGE_CSV  = "ports_security.csv";
 
 DataBaseWork& DataBaseWork::instance()
 {
@@ -25,54 +20,101 @@ DataBaseWork& DataBaseWork::instance()
     return instance;
 }
 
-// Все файлы лежат в той же папке, что и программа (как users.dat)
 QString DataBaseWork::filePath(const QString& fileName)
 {
     return QCoreApplication::applicationDirPath() + "/" + fileName;
 }
 
-// ===== Перевод строк в поля записи и обратно =====
-
-// QString -> поле char[size]. Длинная строка обрезается по целым символам,
-// чтобы не разрезать русскую букву (2 байта в UTF-8) пополам.
-static void setField(char *dest, size_t size, const QString& text)
+void DataBaseWork::exec(QSqlQuery &query)
 {
-    QString value = text;
-    QByteArray bytes = value.toUtf8();
-    while (bytes.size() >= (int)size) {     // нужно место для '\0'
-        value.chop(1);
-        bytes = value.toUtf8();
+    if (!query.exec()) {
+        throw DbException("Ошибка запроса к базе данных: "
+                          + query.lastError().text().toStdString());
     }
-    std::memset(dest, 0, size);             // обнуляем, чтобы в файле не было мусора
-    std::memcpy(dest, bytes.constData(), bytes.size());
 }
 
-// Поле char[size] -> QString
-static QString getField(const char *src, size_t size)
-{
-    return QString::fromUtf8(src, (int)strnlen(src, size));
-}
-
-static ServerInfo toServerInfo(const ServerRecord& rec)
-{
-    ServerInfo info;
-    info.id   = rec.id;
-    info.name = getField(rec.name, sizeof(rec.name));
-    info.ip   = getField(rec.ip,   sizeof(rec.ip));
-    info.ping = getField(rec.ping, sizeof(rec.ping));
-    return info;
-}
-
-// ===== Инициализация =====
+// ===== Подключение =====
 
 void DataBaseWork::init()
 {
-    // knowledge.dat уже создан — CSV больше не нужен
-    QFileInfo knowledge(filePath(KNOWLEDGE_FILE));
-    if (knowledge.exists() && knowledge.size() >= (qint64)sizeof(KnowledgeRecord)) {
-        return;
+    // Параметры подключения хранятся в db.ini рядом с программой.
+    // Если файла нет — он создаётся со значениями по умолчанию,
+    // подходящими для PostgreSQL, установленного через Homebrew.
+    QSettings settings(filePath("db.ini"), QSettings::IniFormat);
+    if (!settings.contains("database/name")) {
+        settings.setValue("database/host", "localhost");
+        settings.setValue("database/port", 5432);
+        settings.setValue("database/name", "netmonitor");
+        settings.setValue("database/user", qEnvironmentVariable("USER"));
+        settings.setValue("database/password", "");
+        settings.sync();
     }
-    importKnowledgeFromCsv();   // может выбросить FileException
+
+    if (!QSqlDatabase::isDriverAvailable("QPSQL")) {
+        throw DbException("Не найден драйвер PostgreSQL для Qt (QPSQL).\n"
+                          "Установите его командой: brew install qt-postgresql");
+    }
+
+    m_db = QSqlDatabase::addDatabase("QPSQL");
+    m_db.setHostName(settings.value("database/host").toString());
+    m_db.setPort(settings.value("database/port").toInt());
+    m_db.setDatabaseName(settings.value("database/name").toString());
+    m_db.setUserName(settings.value("database/user").toString());
+    m_db.setPassword(settings.value("database/password").toString());
+
+    if (!m_db.open()) {
+        // без базы программа работать не может — сообщаем об ошибке наверх
+        throw DbException("Не удалось подключиться к PostgreSQL:\n"
+                          + m_db.lastError().text().toStdString()
+                          + "\n\nПроверьте настройки в файле "
+                          + filePath("db.ini").toStdString());
+    }
+
+    createTables();
+
+    // База знаний пустая — заполняем из CSV (может выбросить FileException)
+    QSqlQuery count(m_db);
+    count.prepare("SELECT COUNT(*) FROM knowledge");
+    exec(count);
+    count.next();
+    if (count.value(0).toInt() == 0) {
+        importKnowledgeFromCsv();
+    }
+}
+
+void DataBaseWork::createTables()
+{
+    const char *tables[] = {
+        // Пользователь программы: пароль не хранится, только его SHA-256
+        "CREATE TABLE IF NOT EXISTS users ("
+        "  id    SERIAL PRIMARY KEY,"
+        "  login VARCHAR(31) NOT NULL UNIQUE,"
+        "  hash  CHAR(64)    NOT NULL)",
+
+        "CREATE TABLE IF NOT EXISTS servers ("
+        "  id   SERIAL PRIMARY KEY,"
+        "  name VARCHAR(63) NOT NULL,"
+        "  ip   VARCHAR(15) NOT NULL,"
+        "  ping VARCHAR(31) NOT NULL DEFAULT 'не проверен')",
+
+        "CREATE TABLE IF NOT EXISTS knowledge ("
+        "  id             SERIAL PRIMARY KEY,"
+        "  port           TEXT NOT NULL,"
+        "  protocol       TEXT NOT NULL,"
+        "  service        TEXT,"
+        "  risk           TEXT,"
+        "  description    TEXT,"
+        "  recommendation TEXT)"
+    };
+
+    // CREATE TABLE выполняем напрямую, без prepare
+    for (const char *sql : tables) {
+        QSqlQuery query(m_db);
+        if (!query.exec(sql)) {
+            throw DbException("Не удалось создать таблицу: "
+                              + query.lastError().text().toStdString());
+        }
+    }
 }
 
 // Разбор строки CSV с разделителем «;» (поля могут быть в кавычках)
@@ -101,186 +143,118 @@ static QStringList splitCsvLine(const QString& line, QChar sep = ';')
     return result;
 }
 
-// Создание бинарного файла knowledge.dat из текстового ports_security.csv.
-// Каждая строка CSV сразу записывается в файл, без промежуточного массива.
+// Заполнение таблицы knowledge из ports_security.csv
 void DataBaseWork::importKnowledgeFromCsv()
 {
     // CSV лежит рядом с программой (CMake копирует его в папку build)
-    QString csvPath = filePath(KNOWLEDGE_CSV);
+    QString csvPath = filePath("ports_security.csv");
     QFile csv(csvPath);
     if (!csv.open(QIODevice::ReadOnly | QIODevice::Text)) {
         throw FileException("Не найден файл базы знаний: " + csvPath.toStdString());
-    }
-
-    std::ofstream out(filePath(KNOWLEDGE_FILE).toStdString(),
-                      std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        throw FileException("Не удалось создать файл knowledge.dat");
     }
 
     QTextStream stream(&csv);
     stream.setEncoding(QStringConverter::Utf8);
     stream.readLine();   // первая строка — заголовки, пропускаем
 
-    // Порядок колонок в CSV: Порт;Протокол;Служба;Описание;Риск;Рекомендации
-    while (!stream.atEnd()) {
-        QString line = stream.readLine();
-        if (line.trimmed().isEmpty()) continue;
+    // Все строки в одной транзакции: либо загрузятся все, либо ни одной
+    m_db.transaction();
+    try {
+        QSqlQuery query(m_db);
+        query.prepare("INSERT INTO knowledge "
+                      "(port, protocol, service, description, risk, recommendation) "
+                      "VALUES (:port, :protocol, :service, :description, :risk, :recommendation)");
 
-        QStringList cols = splitCsvLine(line);
-        while (cols.size() < 6) cols << "";
+        // Порядок колонок в CSV: Порт;Протокол;Служба;Описание;Риск;Рекомендации
+        while (!stream.atEnd()) {
+            QString line = stream.readLine();
+            if (line.trimmed().isEmpty()) continue;
 
-        KnowledgeRecord rec;
-        setField(rec.port,           sizeof(rec.port),           cols[0]);
-        setField(rec.protocol,       sizeof(rec.protocol),       cols[1]);
-        setField(rec.service,        sizeof(rec.service),        cols[2]);
-        setField(rec.description,    sizeof(rec.description),    cols[3]);
-        setField(rec.risk,           sizeof(rec.risk),           cols[4].trimmed());
-        setField(rec.recommendation, sizeof(rec.recommendation), cols[5]);
+            QStringList cols = splitCsvLine(line);
+            while (cols.size() < 6) cols << "";
 
-        out.write(reinterpret_cast<const char *>(&rec), sizeof(KnowledgeRecord));
-    }
-    if (!out) {
-        throw FileException("Ошибка записи в файл knowledge.dat");
+            query.bindValue(":port",           cols[0]);
+            query.bindValue(":protocol",       cols[1]);
+            query.bindValue(":service",        cols[2]);
+            query.bindValue(":description",    cols[3]);
+            query.bindValue(":risk",           cols[4].trimmed());
+            query.bindValue(":recommendation", cols[5]);
+            exec(query);
+        }
+        m_db.commit();
+    } catch (...) {
+        m_db.rollback();
+        throw;
     }
 }
 
 // ===== Сервера =====
 
-int DataBaseWork::nextServerId()
-{
-    std::ifstream file(filePath(SERVERS_FILE).toStdString(), std::ios::binary);
-    int maxId = 0;
-    ServerRecord rec;
-    while (file.read(reinterpret_cast<char *>(&rec), sizeof(ServerRecord))) {
-        if (rec.id > maxId) maxId = rec.id;
-    }
-    return maxId + 1;   // файла нет — первый id будет 1
-}
-
 void DataBaseWork::addServer(const QString& name, const QString& ip)
 {
-    if (name.toUtf8().size() >= (int)sizeof(ServerRecord::name)) {
+    if (name.size() > 63) {
         throw std::invalid_argument("Имя сервера слишком длинное");
     }
 
-    ServerRecord rec;
-    rec.id = nextServerId();
-    setField(rec.name, sizeof(rec.name), name);
-    setField(rec.ip,   sizeof(rec.ip),   ip);
-    setField(rec.ping, sizeof(rec.ping), "не проверен");
-
-    // Дописываем в конец бинарного файла (если файла нет — он создастся)
-    std::ofstream file(filePath(SERVERS_FILE).toStdString(),
-                       std::ios::binary | std::ios::app);
-    if (!file.is_open()) {
-        throw FileException("Не удалось открыть servers.dat для записи");
-    }
-    file.write(reinterpret_cast<const char *>(&rec), sizeof(ServerRecord));
-    if (!file) {
-        throw FileException("Ошибка записи в servers.dat");
-    }
+    // Параметризованный запрос: данные пользователя не вставляются в текст SQL
+    QSqlQuery query(m_db);
+    query.prepare("INSERT INTO servers (name, ip) VALUES (:name, :ip)");
+    query.bindValue(":name", name);
+    query.bindValue(":ip", ip);
+    exec(query);
 }
 
-// Удаление без массива: все записи, кроме удаляемой, переписываются
-// во вспомогательный файл servers.tmp, который затем заменяет servers.dat
 void DataBaseWork::delServer(int id)
 {
-    QString path = filePath(SERVERS_FILE);
-    QString tempPath = filePath(SERVERS_TEMP);
-
-    bool found = false;
-    {
-        std::ifstream in(path.toStdString(), std::ios::binary);
-        if (!in.is_open()) {
-            throw FileException("Не удалось открыть servers.dat для чтения");
-        }
-        std::ofstream out(tempPath.toStdString(), std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) {
-            throw FileException("Не удалось создать временный файл servers.tmp");
-        }
-
-        ServerRecord rec;
-        while (in.read(reinterpret_cast<char *>(&rec), sizeof(ServerRecord))) {
-            if (rec.id == id) {
-                found = true;      // эту запись пропускаем — она удаляется
-                continue;
-            }
-            out.write(reinterpret_cast<const char *>(&rec), sizeof(ServerRecord));
-        }
-        if (!out) {
-            throw FileException("Ошибка записи во временный файл servers.tmp");
-        }
-    }   // здесь оба файла закрываются
-
-    if (!found) {
-        QFile::remove(tempPath);
+    QSqlQuery query(m_db);
+    query.prepare("DELETE FROM servers WHERE id = :id");
+    query.bindValue(":id", id);
+    exec(query);
+    if (query.numRowsAffected() == 0) {
         throw std::invalid_argument("Сервер не найден");
     }
-
-    // Заменяем старый файл новым
-    if (!QFile::remove(path) || !QFile::rename(tempPath, path)) {
-        throw FileException("Не удалось обновить файл servers.dat");
-    }
 }
 
-// Корректировка одного поля без массива: находим запись в файле
-// и перезаписываем её на том же месте
 void DataBaseWork::updateServerField(int id, ServerField field, const QString& value)
 {
-    std::fstream file(filePath(SERVERS_FILE).toStdString(),
-                      std::ios::binary | std::ios::in | std::ios::out);
-    if (!file.is_open()) {
-        throw FileException("Не удалось открыть servers.dat");
-    }
-
-    ServerRecord rec;
-    std::streamoff pos = 0;   // позиция текущей записи в файле
-    while (file.read(reinterpret_cast<char *>(&rec), sizeof(ServerRecord))) {
-        if (rec.id == id) {
-            switch (field) {
-            case ServerField::Name:
-                if (value.toUtf8().size() >= (int)sizeof(rec.name)) {
-                    throw std::invalid_argument("Имя сервера слишком длинное");
-                }
-                setField(rec.name, sizeof(rec.name), value);
-                break;
-            case ServerField::Ip:
-                setField(rec.ip, sizeof(rec.ip), value);
-                break;
-            case ServerField::Ping:
-                setField(rec.ping, sizeof(rec.ping), value);
-                break;
-            }
-
-            file.seekp(pos);   // возвращаемся к началу найденной записи
-            file.write(reinterpret_cast<const char *>(&rec), sizeof(ServerRecord));
-            if (!file) {
-                throw FileException("Ошибка записи в servers.dat");
-            }
-            return;
+    // Имя колонки выбирается из enum, а не из ввода пользователя
+    QString column;
+    switch (field) {
+    case ServerField::Name:
+        if (value.size() > 63) {
+            throw std::invalid_argument("Имя сервера слишком длинное");
         }
-        pos += sizeof(ServerRecord);
+        column = "name";
+        break;
+    case ServerField::Ping:
+        column = "ping";
+        break;
     }
-    throw std::invalid_argument("Сервер не найден");
+
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE servers SET " + column + " = :value WHERE id = :id");
+    query.bindValue(":value", value.left(column == "ping" ? 31 : 63));
+    query.bindValue(":id", id);
+    exec(query);
+    if (query.numRowsAffected() == 0) {
+        throw std::invalid_argument("Сервер не найден");
+    }
 }
 
-// Чтение и вывод содержимого файла: записи складываются в контейнер std::vector
+// Все сервера в контейнере std::vector
 std::vector<ServerInfo> DataBaseWork::getServers()
 {
     std::vector<ServerInfo> servers;
-    QString path = filePath(SERVERS_FILE);
-    if (!QFileInfo::exists(path)) {
-        return servers;   // серверов ещё нет
-    }
-
-    std::ifstream file(path.toStdString(), std::ios::binary);
-    if (!file.is_open()) {
-        throw FileException("Не удалось открыть servers.dat для чтения");
-    }
-    ServerRecord rec;
-    while (file.read(reinterpret_cast<char *>(&rec), sizeof(ServerRecord))) {
-        servers.push_back(toServerInfo(rec));
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, name, ip, ping FROM servers ORDER BY id");
+    exec(query);
+    while (query.next()) {
+        ServerInfo info;
+        info.id   = query.value(0).toInt();
+        info.name = query.value(1).toString();
+        info.ip   = query.value(2).toString();
+        info.ping = query.value(3).toString();
+        servers.push_back(info);
     }
     return servers;
 }
@@ -290,72 +264,42 @@ std::vector<ServerInfo> DataBaseWork::getServers()
 std::vector<KnowledgeRow> DataBaseWork::getKnowledge()
 {
     std::vector<KnowledgeRow> rows;
-    std::ifstream file(filePath(KNOWLEDGE_FILE).toStdString(), std::ios::binary);
-    if (!file.is_open()) {
-        return rows;   // базы знаний нет (не нашёлся CSV) — таблица будет пустой
-    }
-
-    KnowledgeRecord rec;
-    while (file.read(reinterpret_cast<char *>(&rec), sizeof(KnowledgeRecord))) {
+    QSqlQuery query(m_db);
+    query.prepare("SELECT port, protocol, service, risk, description, recommendation "
+                  "FROM knowledge ORDER BY id");
+    exec(query);
+    while (query.next()) {
         KnowledgeRow row;
-        row.port           = getField(rec.port,           sizeof(rec.port));
-        row.protocol       = getField(rec.protocol,       sizeof(rec.protocol));
-        row.service        = getField(rec.service,        sizeof(rec.service));
-        row.risk           = getField(rec.risk,           sizeof(rec.risk));
-        row.description    = getField(rec.description,    sizeof(rec.description));
-        row.recommendation = getField(rec.recommendation, sizeof(rec.recommendation));
+        row.port           = query.value(0).toString();
+        row.protocol       = query.value(1).toString();
+        row.service        = query.value(2).toString();
+        row.risk           = query.value(3).toString().trimmed();
+        row.description    = query.value(4).toString();
+        row.recommendation = query.value(5).toString();
         rows.push_back(row);
     }
     return rows;
 }
 
-// Насколько запись базы знаний подходит к порту:
-// 0 — не подходит, 1 — диапазон (5900–5903), 2 — список (1812/1813, 6060, 8001), 3 — ровно этот порт
-static int portMatchLevel(QString field, int port)
-{
-    field.remove(QRegularExpression("\\(.*?\\)"));   // "11211 (UDP)" -> "11211 "
-    field.replace(QChar(0x2013), '-');               // длинное тире – в обычный дефис
-    field.replace(QChar(0x2014), '-');
-    const QStringList parts = field.split(QRegularExpression("[,/]"), Qt::SkipEmptyParts);
-    for (QString part : parts) {
-        part = part.trimmed();
-        if (part.contains('-')) {
-            int from = part.section('-', 0, 0).trimmed().toInt();
-            int to   = part.section('-', 1, 1).trimmed().toInt();
-            if (port >= from && port <= to) return 1;
-        } else {
-            bool ok = false;
-            int value = part.toInt(&ok);
-            if (ok && value == port) return parts.size() == 1 ? 3 : 2;
-        }
-    }
-    return 0;
-}
-
-// Поиск по ключу (номер порта + протокол) прямо в файле, без массива
+// Поиск порта в базе знаний.
+// В базе у каждой записи один номер порта и один протокол (TCP или UDP),
+// а пара «порт + протокол» не повторяется — поэтому ищем точное совпадение.
 PortRisk DataBaseWork::findPortRisk(int port, const QString& protocol)
 {
-    PortRisk best;
-    std::ifstream file(filePath(KNOWLEDGE_FILE).toStdString(), std::ios::binary);
-    if (!file.is_open()) {
-        return best;   // базы знаний нет — «Нет в базе»
-    }
+    PortRisk result;
 
-    int bestLevel = 0;
-    KnowledgeRecord rec;
-    while (file.read(reinterpret_cast<char *>(&rec), sizeof(KnowledgeRecord))) {
-        QString risk = getField(rec.risk, sizeof(rec.risk));
-        if (risk.isEmpty()) continue;   // общие строки вроде «1–1023» без риска пропускаем
-        // протокол должен совпадать: "TCP" входит в "TCP/UDP"
-        if (!getField(rec.protocol, sizeof(rec.protocol)).contains(protocol, Qt::CaseInsensitive)) continue;
-        int level = portMatchLevel(getField(rec.port, sizeof(rec.port)), port);
-        if (level > bestLevel) {        // при равенстве остаётся первая запись в файле
-            bestLevel = level;
-            best.found = true;
-            best.risk = risk;
-            best.service = getField(rec.service, sizeof(rec.service));
-            best.recommendation = getField(rec.recommendation, sizeof(rec.recommendation));
-        }
+    QSqlQuery query(m_db);
+    query.prepare("SELECT service, risk, recommendation FROM knowledge "
+                  "WHERE port = :port AND protocol = :protocol");
+    query.bindValue(":port", QString::number(port));   // колонка port — текст
+    query.bindValue(":protocol", protocol.toUpper());  // nmap пишет "tcp", в базе "TCP"
+    exec(query);
+
+    if (query.next()) {
+        result.found = true;
+        result.service = query.value(0).toString();
+        result.risk = query.value(1).toString().trimmed();
+        result.recommendation = query.value(2).toString();
     }
-    return best;
+    return result;   // не нашли — found остаётся false («Нет в базе»)
 }

@@ -41,7 +41,7 @@ private:
     QWidget *createProfilePage();
     QWidget *createPortsPage();
     QWidget *createKnowledgePage();
-    void loadServersTable();   // прочитать servers.dat в таблицу
+    void loadServersTable();   // прочитать сервера из базы в таблицу
 
 
 
@@ -66,7 +66,7 @@ private:
     QStackedWidget *m_pages;
 
     
-    QStandardItemModel* m_servers_model = nullptr;   // данные таблицы серверов (из servers.dat)
+    QStandardItemModel* m_servers_model = nullptr;   // данные таблицы серверов (из PostgreSQL)
     QTableView* m_view = nullptr;
     // QLabel *test_text = nullptr;
 

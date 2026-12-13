@@ -20,7 +20,6 @@
 #include <QProcess>
 #include "DataBase.h"
 #include "Auth.h"
-#include "FileException.h"
 #include <stdexcept>
 
 // для страницы «Порты»
@@ -181,9 +180,9 @@ void MainWindow::OnChangePassword()
     } catch (const std::invalid_argument &e) {
         // неверный текущий пароль, короткий новый и т.п.
         QMessageBox::warning(this, "Ошибка ввода", QString::fromStdString(e.what()));
-    } catch (const FileException &e) {
-        // ошибка при работе с файлом users.dat
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        // ошибка при работе с базой данных
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
     }
 }
 
@@ -216,8 +215,8 @@ void MainWindow::OnDeleteUser()
     } catch (const std::invalid_argument &e) {
         QMessageBox::warning(this, "Ошибка ввода", QString::fromStdString(e.what()));
         return;
-    } catch (const FileException &e) {
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
         return;
     }
 
@@ -232,10 +231,10 @@ QWidget *MainWindow::createServersPage()
 {
     QWidget *page = new QWidget;
 
-    // Модель таблицы: данные читаются из бинарного файла servers.dat
+    // Модель таблицы: данные читаются из таблицы servers в PostgreSQL
     m_servers_model = new QStandardItemModel(0, 4, this);
     m_servers_model->setHorizontalHeaderLabels({ "ID", "Имя сервера", "IP", "Ping" });
-    // Пользователь изменил ячейку — сразу записываем поле в файл
+    // Пользователь изменил ячейку — сразу записываем поле в базу
     connect(m_servers_model, &QStandardItemModel::itemChanged, this, &MainWindow::OnServerEdited);
 
     // Таблица отображения (View)
@@ -306,25 +305,27 @@ static bool isValidIp(const QString &ip)
     return true;
 }
 
-// Чтение servers.dat и вывод записей в таблицу
+// Чтение серверов из базы и вывод в таблицу
 void MainWindow::loadServersTable()
 {
     std::vector<ServerInfo> servers;
     try {
         servers = DataBaseWork::instance().getServers();
-    } catch (const FileException &e) {
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
     }
 
     m_servers_model->removeRows(0, m_servers_model->rowCount());
     for (const ServerInfo &server : servers) {
         auto *idItem   = new QStandardItem(QString::number(server.id));
+        auto *ipItem   = new QStandardItem(server.ip);
         auto *pingItem = new QStandardItem(server.ping);
-        idItem->setEditable(false);     // id и ping вручную не меняются
+        idItem->setEditable(false);     // вручную меняется только имя сервера
+        ipItem->setEditable(false);
         pingItem->setEditable(false);
         m_servers_model->appendRow({ idItem,
                                      new QStandardItem(server.name),
-                                     new QStandardItem(server.ip),
+                                     ipItem,
                                      pingItem });
     }
 }
@@ -348,8 +349,8 @@ void MainWindow::OnAddServer()
     } catch (const std::invalid_argument &e) {
         QMessageBox::warning(this, "Ошибка ввода", QString::fromStdString(e.what()));
         return;
-    } catch (const FileException &e) {
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
         return;
     }
 
@@ -367,7 +368,7 @@ void MainWindow::OnDelServer()
         return;
     }
 
-    // Сначала запоминаем id выбранных серверов, потом удаляем их из файла
+    // Сначала запоминаем id выбранных серверов, потом удаляем их из базы
     std::vector<int> ids;
     for (const auto &index : selectedRows) {
         ids.push_back(m_servers_model->item(index.row(), 0)->text().toInt());
@@ -385,12 +386,12 @@ void MainWindow::OnDelServer()
     reloadServerCombo();
 }
 
-// Пользователь отредактировал имя или IP прямо в таблице — меняем это поле в файле
+// Пользователь отредактировал имя сервера прямо в таблице — меняем это поле в базе
 void MainWindow::OnServerEdited(QStandardItem *item)
 {
     const int column = item->column();
-    if (column != 1 && column != 2) {
-        return;   // id и ping меняет только программа
+    if (column != 1) {
+        return;   // id, IP и ping вручную не меняются
     }
     QStandardItem *idItem = m_servers_model->item(item->row(), 0);
     if (!idItem) return;
@@ -402,20 +403,16 @@ void MainWindow::OnServerEdited(QStandardItem *item)
         if (value.isEmpty()) {
             throw std::invalid_argument("Поле не может быть пустым");
         }
-        if (column == 2 && !isValidIp(value)) {
-            throw std::invalid_argument("Некорректный ip адрес");
-        }
-        DataBaseWork::instance().updateServerField(
-            id, column == 1 ? ServerField::Name : ServerField::Ip, value);
+        DataBaseWork::instance().updateServerField(id, ServerField::Name, value);
         reloadServerCombo();
         return;
     } catch (const std::invalid_argument &e) {
         QMessageBox::warning(this, "Ошибка ввода", QString::fromStdString(e.what()));
-    } catch (const FileException &e) {
-        QMessageBox::critical(this, "Ошибка файла", QString::fromStdString(e.what()));
+    } catch (const std::runtime_error &e) {
+        QMessageBox::critical(this, "Ошибка базы данных", QString::fromStdString(e.what()));
     }
 
-    // Ошибка — возвращаем в таблицу то, что записано в файле.
+    // Ошибка — возвращаем в таблицу то, что записано в базе.
     // Через QTimer: перезаполнять модель прямо внутри её сигнала нельзя.
     QTimer::singleShot(0, this, &MainWindow::loadServersTable);
 }
@@ -631,7 +628,7 @@ void MainWindow::reloadServerCombo()
             m_serverCombo->addItem(server.name + QString::fromUtf8(" — ") + server.ip,
                                    server.ip);
         }
-    } catch (const FileException &e) {
+    } catch (const std::runtime_error &e) {
         qDebug() << e.what();   // список серверов просто останется пустым
     }
     if (!current.isEmpty()) m_serverCombo->setEditText(current);
