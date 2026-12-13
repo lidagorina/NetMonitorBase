@@ -1,0 +1,68 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Debug (macOS)",
+      "type": "shell",
+      "command": "cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=\"$(brew --prefix)\" && cmake --build build-debug --parallel",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "linux": {
+        "command": "echo 'Эту сборку нужно запускать на macOS: открой проект в VS Code на компьютере с macOS и запусти задачу там.'; exit 1"
+      },
+      "windows": {
+        "command": "echo 'Эту сборку нужно запускать на macOS'; exit 1"
+      }
+    },
+    {
+      "label": "Release (macOS)",
+      "detail": "Запускать на Mac",
+      "type": "shell",
+      "command": "bash ./build-release.sh",
+      "group": "build",
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "linux": {
+        "command": "echo 'Эту сборку нужно запускать на macOS: открой проект в VS Code на компьютере с macOS и запусти задачу там.'; exit 1"
+      },
+      "windows": {
+        "command": "echo 'Эту сборку нужно запускать на macOS'; exit 1"
+      }
+    },
+    {
+      "label": "Release (Windows)",
+      "detail": "Запускать на Windows",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File build-release.ps1",
+      "group": "build",
+      "problemMatcher": [
+        "$msCompile"
+      ],
+      "osx": {
+        "command": "echo 'Эту сборку нужно запускать на Windows: открой проект в VS Code на компьютере с Windows и запусти задачу там.'; exit 1"
+      },
+      "linux": {
+        "command": "echo 'Эту сборку нужно запускать на Windows: открой проект в VS Code на компьютере с Windows и запусти задачу там.'; exit 1"
+      }
+    },
+    {
+      "label": "Release (Linux)",
+      "detail": "Запускать на Linux",
+      "type": "shell",
+      "command": "bash ./build-release.sh",
+      "group": "build",
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "osx": {
+        "command": "echo 'Эту сборку нужно запускать на Linux: открой проект в VS Code на компьютере с Linux и запусти задачу там.'; exit 1"
+      }
+    }
+  ]
+}

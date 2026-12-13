@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "NetMonitor (Debug, macOS)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-debug/NetMonitor.app/Contents/MacOS/NetMonitor",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Debug (macOS)"
+    }
+  ]
+}

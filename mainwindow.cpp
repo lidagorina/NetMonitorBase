@@ -434,10 +434,19 @@ void MainWindow::OnPingServer()
                 this, [this, process, id](int, QProcess::ExitStatus exitStatus) {
             QString ping = "нет доступа";
             if (exitStatus == QProcess::NormalExit) {
-                QString output = QString(process->readAllStandardOutput());
+                const QString output = QString::fromLocal8Bit(process->readAllStandardOutput());
+#ifdef Q_OS_WIN
+                // Windows: "time=12ms TTL=57" или по-русски "время=12мс TTL=57" (и "<1ms")
+                static const QRegularExpression timeRx("[=<]\\s*([0-9]+(?:[.,][0-9]+)?)\\s*\\S*\\s+TTL=");
+                const QRegularExpressionMatch m = timeRx.match(output);
+                if (m.hasMatch()) {
+                    ping = m.captured(1);
+                }
+#else
                 if (output.contains("time=")) {
                     ping = output.section("time=", 1, 1).section(" ", 0, 0);
                 }
+#endif
             }
             process->deleteLater();
 
@@ -456,7 +465,14 @@ void MainWindow::OnPingServer()
                 }
             }
         });
-        process->start("ping", QStringList() << "-c" << "1" << "-W" << "2000" << ip);
+        // Один пакет, ожидание ответа 2 секунды — флаги у каждой ОС свои
+#if defined(Q_OS_WIN)
+        process->start("ping", QStringList() << "-n" << "1" << "-w" << "2000" << ip);   // мс
+#elif defined(Q_OS_MACOS)
+        process->start("ping", QStringList() << "-c" << "1" << "-W" << "2000" << ip);   // мс
+#else
+        process->start("ping", QStringList() << "-c" << "1" << "-W" << "2" << ip);      // секунды
+#endif
     }
 }
 
@@ -633,13 +649,19 @@ void MainWindow::reloadServerCombo()
     }
     if (!current.isEmpty()) m_serverCombo->setEditText(current);
 }
-// nmap на macOS ставится через Homebrew, а приложение из Finder не видит этот путь в PATH
+// nmap на macOS ставится через Homebrew, а приложение из Finder не видит этот путь в PATH.
+// В Windows установщик nmap кладёт его в Program Files и не всегда добавляет в PATH.
 QString MainWindow::findNmap()
 {
     QString path = QStandardPaths::findExecutable("nmap");
     if (path.isEmpty()) {
-        path = QStandardPaths::findExecutable("nmap",
-                   { "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin" });
+        path = QStandardPaths::findExecutable("nmap", {
+#ifdef Q_OS_WIN
+                   "C:/Program Files (x86)/Nmap", "C:/Program Files/Nmap"
+#else
+                   "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"
+#endif
+               });
     }
     return path;
 }
@@ -672,7 +694,8 @@ void MainWindow::OnScanServer()
         QMessageBox::critical(this, "nmap не найден",
             "Программа nmap не установлена.\n\n"
             "macOS:  brew install nmap\n"
-            "Linux:  sudo apt install nmap");
+            "Linux:  sudo apt install nmap\n"
+            "Windows:  установщик с сайта nmap.org");
         return;
     }
     // Аргументы: -sV — версии служб, -Pn — не проверять ping (многие серверы его блокируют),

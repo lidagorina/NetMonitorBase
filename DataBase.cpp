@@ -39,14 +39,14 @@ void DataBaseWork::init()
 {
     // Параметры подключения хранятся в db.ini рядом с программой.
     // Если файла нет — он создаётся со значениями по умолчанию,
-    // подходящими для PostgreSQL, установленного через Homebrew.
+    // подходящими для PostgreSQL из docker-compose.yml.
     QSettings settings(filePath("db.ini"), QSettings::IniFormat);
     if (!settings.contains("database/name")) {
-        settings.setValue("database/host", "localhost");
-        settings.setValue("database/port", 5432);
+        settings.setValue("database/host", "127.0.0.1");
+        settings.setValue("database/port", 5433);
         settings.setValue("database/name", "netmonitor");
-        settings.setValue("database/user", qEnvironmentVariable("USER"));
-        settings.setValue("database/password", "");
+        settings.setValue("database/user", "netmonitor");
+        settings.setValue("database/password", "netmonitor");
         settings.sync();
     }
 
@@ -146,8 +146,13 @@ static QStringList splitCsvLine(const QString& line, QChar sep = ';')
 // Заполнение таблицы knowledge из ports_security.csv
 void DataBaseWork::importKnowledgeFromCsv()
 {
-    // CSV лежит рядом с программой (CMake копирует его в папку build)
+    // CSV копирует CMake: рядом с программой (на macOS — в Contents/Resources)
+#ifdef Q_OS_MACOS
+    // В приложении macOS (.app) файлы данных лежат в Contents/Resources
+    QString csvPath = QCoreApplication::applicationDirPath() + "/../Resources/ports_security.csv";
+#else
     QString csvPath = filePath("ports_security.csv");
+#endif
     QFile csv(csvPath);
     if (!csv.open(QIODevice::ReadOnly | QIODevice::Text)) {
         throw FileException("Не найден файл базы знаний: " + csvPath.toStdString());
