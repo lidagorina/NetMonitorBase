@@ -57,7 +57,9 @@ jobs:
       - name: Install to dist
         run: |
           $env:PATH = "$env:PATH;$env:PGBIN"
-          cmake --install build --config Release --prefix dist/NetMonitor
+          # Qt требует полный путь к папке установки
+          $dist = "$env:GITHUB_WORKSPACE/dist/NetMonitor" -replace '\\', '/'
+          cmake --install build --config Release --prefix "$dist"
 
       # Чтобы на чужом компьютере не ставить Visual C++ отдельно
       - name: Add Visual C++ runtime
