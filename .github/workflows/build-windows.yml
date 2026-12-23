@@ -36,13 +36,6 @@ jobs:
           cache: true
           setup-python: false
 
-      # Нужен только драйвер PostgreSQL. Остальные требуют чужих библиотек
-      # (Oracle, MySQL и т.д.), из-за которых windeployqt может упасть
-      - name: Keep only PostgreSQL driver
-        run: |
-          Get-ChildItem "$env:QT_ROOT_DIR\plugins\sqldrivers\*.dll" |
-            Where-Object { $_.Name -notlike 'qsqlpsql*' } | Remove-Item
-
       - name: Configure
         run: |
           $qt = $env:QT_ROOT_DIR -replace '\\', '/'
@@ -51,6 +44,14 @@ jobs:
 
       - name: Build
         run: cmake --build build --config Release --parallel
+
+      # Нужен только драйвер PostgreSQL. Остальные требуют чужих библиотек
+      # (Oracle, MySQL и т.д.), из-за которых windeployqt может упасть.
+      # Удаляем после сборки: при настройке CMake проверяет, что все файлы Qt на месте
+      - name: Keep only PostgreSQL driver
+        run: |
+          Get-ChildItem "$env:QT_ROOT_DIR\plugins\sqldrivers\*.dll" |
+            Where-Object { $_.Name -notlike 'qsqlpsql*' } | Remove-Item
 
       # exe, ports_security.csv, библиотеки Qt и libpq.dll — по правилам из CMakeLists.txt
       - name: Install to dist
