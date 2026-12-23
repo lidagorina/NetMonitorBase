@@ -6,7 +6,8 @@ on:
   workflow_dispatch: # кнопка ручного запуска на вкладке Actions
 
 env:
-  QT_VERSION: "6.12.0"
+  # Qt 6.11+ под Windows текущий aqtinstall 3.3.0 (им пользуется install-qt-action) ставить не умеет
+  QT_VERSION: "6.10.3"
 
 jobs:
   windows:
@@ -19,7 +20,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      # Для Python 3.15 нет готовых пакетов, нужных установщику Qt
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -27,6 +34,7 @@ jobs:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           cache: true
+          setup-python: false
 
       # Нужен только драйвер PostgreSQL. Остальные требуют чужих библиотек
       # (Oracle, MySQL и т.д.), из-за которых windeployqt может упасть
@@ -68,7 +76,7 @@ jobs:
           }
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: NetMonitor-Windows-x64
           path: dist
