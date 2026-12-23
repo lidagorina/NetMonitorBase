@@ -1,4 +1,4 @@
-name: Build Windows
+name: Build
 
 on:
   push:
@@ -83,4 +83,72 @@ jobs:
         with:
           name: NetMonitor-Windows-x64
           path: dist
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libgl1-mesa-dev libegl1 \
+            libpq5 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+          setup-python: false
+
+      # INSTALL_RPATH — чтобы программа искала библиотеки Qt в своей папке lib
+      - name: Configure
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            '-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib'
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # Как и на Windows, лишние драйверы баз удаляем после сборки
+      - name: Keep only PostgreSQL driver
+        run: find "$QT_ROOT_DIR/plugins/sqldrivers" -name '*.so' ! -name 'libqsqlpsql.so' -delete
+
+      - name: Install to dist
+        run: cmake --install build --prefix "$GITHUB_WORKSPACE/dist/NetMonitor"
+
+      - name: Check package
+        run: |
+          # LD_LIBRARY_PATH убираем, чтобы не нашлись библиотеки Qt с сервера сборки
+          unset LD_LIBRARY_PATH
+          test -f dist/NetMonitor/bin/ports_security.csv || { echo "Missing: ports_security.csv"; exit 1; }
+          for name in NetMonitor libqxcb.so libqsqlpsql.so; do
+            file=$(find dist -type f -name "$name")
+            test -n "$file" || { echo "Missing: $name"; exit 1; }
+            if ldd "$file" | grep 'not found'; then echo "Broken: $name"; exit 1; fi
+          done
+
+      # tar.gz сохраняет право на запуск, обычный zip его теряет
+      - name: Pack
+        run: tar -czf NetMonitor-Linux-x64.tar.gz -C dist NetMonitor
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: NetMonitor-Linux-x64
+          path: NetMonitor-Linux-x64.tar.gz
           if-no-files-found: error
