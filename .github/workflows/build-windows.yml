@@ -152,3 +152,45 @@ jobs:
           name: NetMonitor-Linux-x64
           path: NetMonitor-Linux-x64.tar.gz
           if-no-files-found: error
+
+  macos:
+    runs-on: macos-15 # Apple Silicon (M1 и новее)
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Qt из Homebrew, как на своём Mac: на нём основан build-release.sh
+      - name: Install Qt
+        env:
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: brew install cmake qtbase qt-postgresql brotli
+
+      # Собирает, упаковывает и подписывает dist/macos/NetMonitor.app
+      - name: Build
+        run: bash build-release.sh
+
+      - name: Check package
+        run: |
+          APP=dist/macos/NetMonitor.app
+          test -f "$APP/Contents/Resources/ports_security.csv" || { echo "Missing: ports_security.csv"; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          # Программа не должна зависеть от библиотек Homebrew: на чужом Mac их нет
+          BAD=$(find "$APP/Contents" -type f \( -name '*.dylib' -o -perm -u+x \) -print0 \
+            | xargs -0 otool -l \
+            | awk '$1 == "cmd" {load = ($2 == "LC_LOAD_DYLIB")} load && $1 == "name" && $2 ~ /homebrew/ {print $2}' \
+            | sort -u)
+          if [ -n "$BAD" ]; then echo "Homebrew libraries:"; echo "$BAD"; exit 1; fi
+
+      # ditto сохраняет права и ссылки внутри .app
+      - name: Pack
+        run: ditto -c -k --keepParent dist/macos/NetMonitor.app NetMonitor-macOS-arm64.zip
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: NetMonitor-macOS-arm64
+          path: NetMonitor-macOS-arm64.zip
+          if-no-files-found: error
