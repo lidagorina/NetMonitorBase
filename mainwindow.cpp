@@ -494,7 +494,7 @@ static QColor riskForeground(const QString &risk)
     if (risk == "Высокий")     return QColor("#633806");
     if (risk == "Средний")     return QColor("#854F0B");
     if (risk == "Низкий")      return QColor("#27500A");
-    return QColor("#49454F");
+    return QColor("#3F4948");
 }
 // Плашка сводки: подпись сверху, крупное значение снизу
 static void setMetric(QLabel *label, const QString &title, const QString &value,
@@ -570,10 +570,10 @@ QWidget *MainWindow::createPortsPage()
     m_lblCrit = new QLabel;
     m_lblHigh = new QLabel;
     m_lblVerdict = new QLabel;
-    setMetric(m_lblOpen,    "Открыто портов", "—", "#F3EDF7", "#49454F");
-    setMetric(m_lblCrit,    "Критических",    "—", "#F3EDF7", "#49454F");
-    setMetric(m_lblHigh,    "Высоких",        "—", "#F3EDF7", "#49454F");
-    setMetric(m_lblVerdict, "Итоговая оценка","—", "#F3EDF7", "#49454F");
+    setMetric(m_lblOpen,    "Открыто портов", "—", "#E6F0F0", "#3F4948");
+    setMetric(m_lblCrit,    "Критических",    "—", "#E6F0F0", "#3F4948");
+    setMetric(m_lblHigh,    "Высоких",        "—", "#E6F0F0", "#3F4948");
+    setMetric(m_lblVerdict, "Итоговая оценка","—", "#E6F0F0", "#3F4948");
     QHBoxLayout *summary = new QHBoxLayout;
     summary->setSpacing(8);
     summary->addWidget(m_lblOpen, 2);
@@ -673,7 +673,11 @@ void MainWindow::OnScanServer()
 {
     qDebug() << '1';
     if (m_scanProcess){
+#ifdef Q_OS_WIN
+        m_scanProcess->kill();        // консольный nmap на Windows не реагирует на terminate()
+#else
         m_scanProcess->terminate();
+#endif
         // m_scanProcess = nullptr;
         m_scanButton->setText(QString::fromUtf8("◎  Сканировать"));
         return;
@@ -812,12 +816,12 @@ void MainWindow::parseNmapXml(const QByteArray &xml)
         return;
     }
     // --- Сводка ---
-    setMetric(m_lblOpen, "Открыто портов", QString::number(openCount), "#F3EDF7", "#1D1B20");
+    setMetric(m_lblOpen, "Открыто портов", QString::number(openCount), "#E6F0F0", "#161D1D");
     setMetric(m_lblCrit, "Критических", QString::number(critCount),
-              critCount ? "#FCEBEB" : "#F3EDF7", critCount ? "#A32D2D" : "#1D1B20");
+              critCount ? "#FCEBEB" : "#E6F0F0", critCount ? "#A32D2D" : "#161D1D");
     setMetric(m_lblHigh, "Высоких", QString::number(highCount),
-              highCount ? "#FAEEDA" : "#F3EDF7", highCount ? "#854F0B" : "#1D1B20");
-    if (!hostUp)            setMetric(m_lblVerdict, "Итоговая оценка", "Хост недоступен", "#F3EDF7", "#49454F");
+              highCount ? "#FAEEDA" : "#E6F0F0", highCount ? "#854F0B" : "#161D1D");
+    if (!hostUp)            setMetric(m_lblVerdict, "Итоговая оценка", "Хост недоступен", "#E6F0F0", "#3F4948");
     else if (critCount > 0) setMetric(m_lblVerdict, "Итоговая оценка", "Опасно",          "#FCEBEB", "#A32D2D");
     else if (highCount > 0) setMetric(m_lblVerdict, "Итоговая оценка", "Есть риски",      "#FAEEDA", "#854F0B");
     else                    setMetric(m_lblVerdict, "Итоговая оценка", "Безопасно",       "#EAF3DE", "#3B6D11");

@@ -8,91 +8,91 @@
 #include "LoginDialog.h"
 #include "FileException.h"
 
-// Оформление как на макете: светлый фон, фиолетовые кнопки
+// Оформление: светлый фон, бирюзовые кнопки
 static const char *STYLE = R"(
-QWidget { font-size: 13px; color: #1D1B20; }
-QMainWindow { background: #FEF7FF; }
-QDialog { background: #FEF7FF; }
+QWidget { font-size: 13px; color: #161D1D; }
+QMainWindow { background: #F5FAFA; }
+QDialog { background: #F5FAFA; }
 
 QFrame#card {
-    background: #FEF7FF;
-    border: 1px solid #79747E;
+    background: #F5FAFA;
+    border: 1px solid #6F7979;
     border-radius: 16px;
 }
 QLabel[role="title"] { font-size: 18px; }
-QLabel[role="hint"]  { color: #49454F; font-size: 12px; }
+QLabel[role="hint"]  { color: #3F4948; font-size: 12px; }
 
 /* Кнопки бокового меню */
 QPushButton[role="nav"] {
     background: transparent;
-    border: 1px solid #CAC4D0;
+    border: 1px solid #BEC9C8;
     border-radius: 16px;
     padding: 7px 14px;
     text-align: left;
     margin: 5px;
 }
-QPushButton[role="nav"]:hover   { background: #F3EDF7; }
-QPushButton[role="nav"]:checked { background: #E8DEF8; border-color: #E8DEF8; }
+QPushButton[role="nav"]:hover   { background: #E6F0F0; }
+QPushButton[role="nav"]:checked { background: #CCE8E7; border-color: #CCE8E7; }
 
-/* Фиолетовые кнопки */
+/* Основные (бирюзовые) кнопки */
 QPushButton[role="primary"] {
-    background: #6750A4;
+    background: #006A6A;
     color: white;
     border: none;
     border-radius: 18px;
     padding: 9px 20px;
     font-weight: 600;
 }
-QPushButton[role="primary"]:hover   { background: #7965AF; }
-QPushButton[role="primary"]:pressed { background: #4F378B; }
+QPushButton[role="primary"]:hover   { background: #1A7F7F; }
+QPushButton[role="primary"]:pressed { background: #004F4F; }
 
 /* Поля ввода */
 QLineEdit {
-    background: #E6E0E9;
+    background: #DDE6E6;
     border: none;
-    border-bottom: 1px solid #49454F;
+    border-bottom: 1px solid #3F4948;
     border-top-left-radius: 4px;
     border-top-right-radius: 4px;
     padding: 10px;
 }
-QLineEdit:focus { border-bottom: 2px solid #6750A4; }
+QLineEdit:focus { border-bottom: 2px solid #006A6A; }
 
 /* Списки */
 QListWidget { background: transparent; border: none; outline: none; }
-QListWidget::item { border-bottom: 1px solid #CAC4D0; }
-QListWidget::item:selected { background: #F3EDF7; color: #1D1B20; }
-QListWidget#knowledgeList { background: #F7F2FA; border-radius: 8px; }
+QListWidget::item { border-bottom: 1px solid #BEC9C8; }
+QListWidget::item:selected { background: #E6F0F0; color: #161D1D; }
+QListWidget#knowledgeList { background: #EEF5F5; border-radius: 8px; }
 QListWidget#knowledgeList::item { padding: 8px; }
 
 QTableView {
-    background: #FEF7FF;                 /* тот же цвет, что у карточки */
-    alternate-background-color: #F7F2FA; /* лёгкая "зебра" */
-    color: #1D1B20;
+    background: #F5FAFA;                 /* тот же цвет, что у карточки */
+    alternate-background-color: #EEF5F5; /* лёгкая "зебра" */
+    color: #161D1D;
     border: none;
-    gridline-color: #E7E0EC;
-    selection-background-color: #E8DEF8;
-    selection-color: #1D1B20;
+    gridline-color: #DCE5E4;
+    selection-background-color: #CCE8E7;
+    selection-color: #161D1D;
     outline: none;
 }
 
 
-QHeaderView { background: #FEF7FF; border: none; }
+QHeaderView { background: #F5FAFA; border: none; }
 QHeaderView::section {
-    background: #FEF7FF;
-    color: #49454F;
+    background: #F5FAFA;
+    color: #3F4948;
     border: none;
-    border-bottom: 2px solid #CAC4D0;
+    border-bottom: 2px solid #BEC9C8;
     padding: 8px 6px;
     font-weight: 600;
 }
-QTableCornerButton::section { background: #FEF7FF; border: none; }
+QTableCornerButton::section { background: #F5FAFA; border: none; }
  
 /* Полосы прокрутки, чтобы тоже не были чёрными */
 QScrollBar:vertical, QScrollBar:horizontal { background: transparent; border: none; }
 QScrollBar:vertical   { width: 10px; }
 QScrollBar:horizontal { height: 10px; }
-QScrollBar::handle { background: #CAC4D0; border-radius: 5px; min-height: 24px; min-width: 24px; }
-QScrollBar::handle:hover { background: #79747E; }
+QScrollBar::handle { background: #BEC9C8; border-radius: 5px; min-height: 24px; min-width: 24px; }
+QScrollBar::handle:hover { background: #6F7979; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
  
